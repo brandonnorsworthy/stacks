@@ -36,6 +36,10 @@ Firefox has no built-in speech recognition, so `librechat.yaml` (`speech:`) reco
 
 Replaced the legacy LibreChat compose in `~/dev/LibreChat` on the server (`librechat-dev:latest` on port `3080`, with rag_api, vectordb, admin-panel, and the `python-mcp` / `playwright-mcp` containers in the same compose) on 2026-12-05. **Fresh install by Brandon's choice: no users, chats or files were carried over.** The browser tool moved to the `playwright-mcp` stack; the Python tool waits for `python-sandbox` to be published.
 
+## Compose project name
+
+The stack's compose project is `librechat` (from the folder name). The old LibreChat compose used the same project name, so the first `Up` on the server replaced its `mongodb` and `meilisearch` service containers instead of starting new ones beside them. That was harmless here (a fresh install was wanted), but never run two composes with the same project name.
+
 ## Deviations
 
 - Dropped upstream's `rag_api` + `vectordb` (pgvector) and admin panel; add later if you use file RAG. LibreChat logs a warning that the RAG API is unreachable; image upload to the model works without it.
