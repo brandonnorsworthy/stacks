@@ -19,7 +19,7 @@ endpoints:
         'qwen4:latest':
           prompt: 0                  # $/1M tokens (self-hosted, free)
           completion: 0
-          context: 65536             # num_ctx of the qwen4 alias in Ollama (see ../ollama/README.md)
+          context: 524288            # num_ctx of the qwen4 alias in Ollama (see ../ollama/README.md)
         'qwen3.8:27b':
           prompt: 0
           completion: 0

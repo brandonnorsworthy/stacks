@@ -14,15 +14,17 @@
 
 ## Models
 
-- `qwen4` (default for LibreChat, opencode and agents): an alias of `qwen4:35b-a3b-q4_K_M` (Qwen4-35B-A3B, Q4_K_M, 37 GB, text + images) with `num_ctx` pinned so it stays fully on the two GPUs. Created with the Modelfile below.
+- `qwen4` (default for LibreChat, opencode and agents; Ollama lists it as `qwen4:latest`): an alias of `qwen4:35b-a3b-q4_K_M` (Qwen4-35B-A3B, Q4_K_M, 36 GB download, text + images, tools, thinking) with `num_ctx` pinned to `524288` (512k) so it stays fully on the two GPUs. Created with the Modelfile below.
 - `qwen3.8:27b` and older models carried over from the old deployment.
+
+Measured on the server (2026-12-05, both 3090s, q8_0 KV cache): the weights take about 23 GB of VRAM (the per-layer n-gram embedding table is read from disk, not held in VRAM). Context up to 512k stays 100% on GPU (about 37 GB used, ~87 tokens/s generation); the native 1M spills 35% to CPU and drops to ~44 tokens/s, so the alias stops at 512k. Container RAM stays around 4 GB with qwen4 loaded and ~20 GB with `qwen3.8:27b` at 256k, inside the 32 GB tier.
 
 Only one large model fits in VRAM at a time; Ollama unloads one to load another (a few seconds on the first request after a switch).
 
 ```
-# Modelfile for the qwen4 alias (the context value is the one measured on the server)
+# Modelfile for the qwen4 alias
 FROM qwen4:35b-a3b-q4_K_M
-PARAMETER num_ctx <see Migration notes>
+PARAMETER num_ctx 524288
 ```
 
 `docker exec -i ollama ollama create qwen4 -f - < Modelfile`
