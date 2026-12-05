@@ -1,7 +1,7 @@
 services:
   librechat:
     container_name: librechat
-    image: ghcr.io/danny-avila/librechat:latest
+    image: ghcr.io/librechat-ai/librechat:v0.8.9          # pinned (project moved to the LibreChat-AI org; bump deliberately)
     user: "10005:65534"                  # dedicated stack UID (shared by the 3 services in this stack)
     env_file: .env
     environment:
@@ -15,14 +15,13 @@ services:
       meilisearch:
         condition: service_started
     extra_hosts:
-      - "host.docker.internal:host-gateway"   # reach Ollama / todomcp published on the host
+      - "host.docker.internal:host-gateway"   # reach whisper published on the host
     networks:
       - default
-      - postgres                           # reach the dbhub MCP server
+      - llm                                # reach Ollama as ollama:11434 (stacks/ollama)
       - mcp                                # reach the playwright-mcp browser server
-      - mcp-internal                       # reach the python-sandbox MCP server (no route out)
     ports:
-      - "10020:3080"
+      - "${LIBRECHAT_PORT:-10020}:3080"
     volumes:
       - ./librechat.yaml:/app/librechat.yaml:ro
       - type: volume
@@ -30,16 +29,19 @@ services:
         target: /app/client/public/images
         volume:
           subpath: images
+          nocopy: true                 # keep the 10005 owner (copy-up would chown to the image's own user)
       - type: volume
         source: librechat
         target: /app/uploads
         volume:
           subpath: uploads
+          nocopy: true                 # keep the 10005 owner (copy-up would chown to the image's own user)
       - type: volume
         source: librechat
         target: /app/logs
         volume:
           subpath: logs
+          nocopy: true                 # keep the 10005 owner (copy-up would chown to the image's own user)
     healthcheck:
       test: ['CMD', 'node', '-e', "fetch('http://localhost:3080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
@@ -53,7 +55,7 @@ services:
 
   mongodb:
     container_name: librechat-mongodb
-    image: mongo:9.0.2
+    image: mongo:8.0.20                  # version upstream v0.8.9 pins
     user: "10005:65534"
     command: mongod --noauth --bind_ip_all   # no auth; reachable only on this stack's private network
     volumes:
@@ -62,6 +64,7 @@ services:
         target: /data/db
         volume:
           subpath: mongo
+          nocopy: true                 # keep the 10005 owner (copy-up would chown to the image's own user)
     healthcheck:
       test: ['CMD-SHELL', "mongosh --quiet --eval 'db.adminCommand(\"ping\").ok' | grep -q 1"]
       interval: 10s
@@ -75,7 +78,7 @@ services:
 
   meilisearch:
     container_name: librechat-meilisearch
-    image: getmeili/meilisearch:v1.54.3
+    image: getmeili/meilisearch:v1.35.1   # version upstream v0.8.9 pins
     user: "10005:65534"
     environment:
       MEILI_NO_ANALYTICS: "true"
@@ -86,6 +89,7 @@ services:
         target: /meili_data
         volume:
           subpath: meili
+          nocopy: true                 # keep the 10005 owner (copy-up would chown to the image's own user)
     restart: unless-stopped
     stop_grace_period: 30s
     mem_limit: 2g
@@ -97,9 +101,8 @@ volumes:
     name: librechat
 
 networks:
-  postgres:
+  llm:
     external: true
+    name: llm
   mcp:
-    external: true
-  mcp-internal:
     external: true

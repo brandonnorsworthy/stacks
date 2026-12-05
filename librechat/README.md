@@ -1,53 +1,43 @@
 # librechat
 
-LibreChat web UI (API + client) backed by the self-hosted Ollama server, with MongoDB and Meilisearch (chat search). Registers MCP servers: `todomcp`, `dbhub` (over the `postgres` network) `browser` (`stacks/playwright-mcp`, over the external `mcp` network; create it once with `docker network create mcp`) and `python` (`stacks/python-sandbox`, over the external internal-only `mcp-internal` network; `docker network create --internal mcp-internal`) and `spokes` (the production Spokes to-do MCP on the server, `http://192.168.5.100:10050/mcp`, over the LAN).
+LibreChat web UI (API + client) backed by the self-hosted Ollama server ([`../ollama`](../ollama/README.md)), with MongoDB and Meilisearch (chat search). Registers two MCP servers: `browser` ([`../playwright-mcp`](../playwright-mcp/README.md), over the external `mcp` network) and `spokes` (the production Spokes to-do MCP on the server, `http://192.168.5.100:10050/mcp`, over the LAN).
 
-Context window: `librechat.yaml` sets `tokenConfig` for `qwen3.8:27b` (`context: 262144`) because LibreChat assumes 32k for models it doesn't know; Ollama itself already serves it at 262144.
+Models: `librechat.yaml` lists `qwen4:latest` first (the default; Qwen4-35B-A3B, see the Ollama README) and `qwen3.8:27b`, and fetches whatever else Ollama has. `tokenConfig` sets each model's real context window because LibreChat assumes 32k for models it doesn't know; keep it equal to the model's `num_ctx` in Ollama. Ollama reports the alias as `qwen4:latest`, so that exact name is used in `default` and `tokenConfig`. A `modelSpecs` entry (`Qwen 4`, `default: true`, `enforce: false`) makes new chats open on it; without one LibreChat can open a new chat on the Agents endpoint with no agent picked and show "Unable to load this chat's model or agent".
 
 ## Allocations
 
-- Port: `10020` -> container `3080` (next free slot after todomcp's `10010`)
-- UID/GID: `10005:65534` (dedicated stack UID; `10001` arcane, `10002` valheim, `10003` postgres, `10004` todomcp, `10005` = this; all three services share it)
-- Images (pinned): `ghcr.io/danny-avila/librechat:v0.8.8`, `mongo:8.0.20`, `getmeili/meilisearch:v1.35.1`
+- Port: `${LIBRECHAT_PORT:-10020}` -> container `3080`
+- UID/GID: `10005:65534` (dedicated stack UID; all three services share it)
+- Images (pinned): `ghcr.io/librechat-ai/librechat:v0.8.9` (the project moved from `danny-avila` to the `LibreChat-AI` org; version tags are published there), `mongo:8.0.20`, `getmeili/meilisearch:v1.35.1` (the versions upstream's compose pins for v0.8.9)
 - Limits: librechat `3 cpus / 8g`, mongodb `1 / 4g`, meilisearch `0.5 / 2g` (template tiers)
-- Data: external named volumes `librechat-mongo`, `librechat-meili`, `librechat-images`, `librechat-uploads`, `librechat-logs` (must exist and be owned by `10005:65534`)
+- Networks: `llm` (reach Ollama as `ollama:11434`), `mcp` (reach `playwright-mcp:8931`). Both external.
+- Data: one external named volume `librechat` with per-service subpaths `mongo`, `meili`, `images`, `uploads`, `logs` (all owned by `10005:65534`). Each mount sets `nocopy: true`: without it Docker copies the image's own directory owner (mongo `999`, meilisearch `root`, librechat `1000`) onto the subpath on every start, and the services can't write.
 - Config: `librechat.yaml` (committed, no secrets); secrets in `.env` (server only, see `.env.example`)
 
 ## First-time setup
 
-1. `cp .env.example .env`, fill in real secrets (`openssl rand -hex 32` for keys, `-hex 16` for `CREDS_IV`) and set `DOMAIN_CLIENT`/`DOMAIN_SERVER`.
-2. Create the volumes and chown them:
-    `for v in mongo meili images uploads logs; do docker volume create librechat-$v; done`
-    `docker run --rm $(for v in mongo meili images uploads logs; do echo -v librechat-$v:/d/$v; done) alpine chown -R 10005:65534 /d`
-3. Edit `librechat.yaml`: set the default Ollama model, and confirm Ollama's address (see Ollama below).
-4. Deploy via Arcane, open `http://<host>:10020`, register your account, then set `ALLOW_REGISTRATION=false` and redeploy.
+1. `cp .env.example .env`, fill in real secrets (`openssl rand -hex 32` for keys, `-hex 16` for `CREDS_IV`) and set `DOMAIN_CLIENT`/`DOMAIN_SERVER` to the address people use (e.g. `http://<server>:10020`).
+2. Create the volume and its folders, owned by the stack UID:
+    `docker volume create librechat`
+    `docker run --rm -v librechat:/d busybox sh -c 'mkdir -p /d/mongo /d/meili /d/images /d/uploads /d/logs && chown -R 10005:65534 /d'`
+3. Make sure the `llm` and `mcp` networks exist (the `ollama` and `playwright-mcp` stacks use them; `docker network create llm`, `docker network create mcp`).
+4. Deploy via Arcane, open `http://<host>:10020`, register your account (the first account is the admin), then set `ALLOW_REGISTRATION=false` and redeploy.
 
-## Ollama
+## Env notes
 
-`librechat.yaml` points at `http://host.docker.internal:11434`, which resolves to the host via `extra_hosts`. This works if Ollama is a published port on the server. Ollama must listen on an address reachable from containers (not just `127.0.0.1`). If Ollama runs in a container on a shared LLM network, join that network (external) in `compose.yml` and change the URL to its container name (update `allowedAddresses` too).
-
-For MCP tools, use an Ollama model that supports tool calling.
+- `SESSION_COOKIE_SECURE=false`: LibreChat is served over plain HTTP on the LAN. Without it the browser drops the login cookie and every reload signs you out. Set it to `true` once LibreChat is behind HTTPS.
+- On a SELinux host (the Fedora dev PC) no relabel is needed for the named volume.
 
 ## Speech to text (mic button)
 
-Firefox has no built-in speech recognition, so `librechat.yaml` (`speech:`) records audio and sends it to the `whisper` stack at `host.docker.internal:10030`. Deploy that stack first (see `../whisper/README.md`).
-
-## Cutover (from the old LibreChat)
-
-Not done from here, since no SSH. Old data is MongoDB (conversations/users) plus uploads.
-
-1. `mongodump` the old database (or copy the old Mongo data dir while the old container is stopped).
-2. Stop the old compose (`docker compose stop`, never `down -v`); ports and container names must be free.
-3. Copy the old Mongo data dir into the `librechat-mongo` volume, uploads into `librechat-uploads`, images into `librechat-images`, then chown the volumes to `10005:65534`. Copy the old `CREDS_KEY`/`CREDS_IV`/`JWT_*` into `.env` (changing them invalidates stored credentials and sessions).
-4. Deploy, verify healthy, log in, check history. Meilisearch reindexes on its own.
-5. Keep the old data untouched until verified; rollback = start the old compose.
+Firefox has no built-in speech recognition, so `librechat.yaml` (`speech:`) records audio and sends it to the `whisper` stack at `host.docker.internal:10030`. The mic button works only where that stack is deployed (see `../whisper/README.md`).
 
 ## Migration notes
 
-Written from upstream's official compose + template, **not** from the old running compose (not accessible). Compare against it before cutover: ports, env vars, the old `librechat.yaml`, and the old image tag. Check `docker ps` for the running version and pin to it if you want to avoid a version jump.
+Replaced the legacy LibreChat compose in `~/dev/LibreChat` on the server (`librechat-dev:latest` on port `3080`, with rag_api, vectordb, admin-panel, and the `python-mcp` / `playwright-mcp` containers in the same compose) on 2026-12-05. **Fresh install by Brandon's choice: no users, chats or files were carried over.** The browser tool moved to the `playwright-mcp` stack; the Python tool waits for `python-sandbox` to be published.
 
 ## Deviations
 
-- Dropped upstream's `rag_api` + `vectordb` (pgvector) and admin panel; add later if you use file RAG.
+- Dropped upstream's `rag_api` + `vectordb` (pgvector) and admin panel; add later if you use file RAG. LibreChat logs a warning that the RAG API is unreachable; image upload to the model works without it.
 - MongoDB runs without auth (`--noauth`, as upstream does), bound to this stack's private network only and not published.
-- Ollama and todomcp are reached via the host (`host.docker.internal`) rather than a shared Docker network.
+- LibreChat logs `[schedules] scheduler NOT started` at startup (no Redis); scheduled agent runs are unavailable. Chat, tools and uploads are unaffected.
