@@ -1,0 +1,38 @@
+services:
+  ollama:
+    container_name: ollama                               # other stacks reach it as ollama:11434 on the llm network
+    image: ollama/ollama:0.40.21
+    user: "10015:65534"                                  # dedicated stack UID (10014 = landing); nogroup GID; ./data must be owned by it
+    env_file: .env
+    environment:
+      HOME: /data                                        # the image defaults to /root/.ollama, which a non-root UID can't write
+      OLLAMA_MODELS: /data/models
+      OLLAMA_HOST: 0.0.0.0:11434
+    ports:
+      - "${OLLAMA_PORT:-11434}:11434"                    # well-known Ollama port; agents, opencode and LibreChat use it
+    volumes:
+      - ./data:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    networks:
+      - llm
+    healthcheck:
+      test: ['CMD', 'ollama', 'list']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    stop_grace_period: 90s                               # let in-flight generations finish
+    mem_limit: 32g                                       # 12cpus/32gb tier (reserved for heavy services such as ollama)
+    cpus: 12
+
+networks:
+  llm:                                                   # shared LLM network (LibreChat, the server's opencode container)
+    external: true
+    name: llm
