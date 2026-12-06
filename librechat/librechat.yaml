@@ -30,6 +30,7 @@ endpoints:
 modelSpecs:
   enforce: false                     # every other model stays selectable
   prioritize: true
+  addedEndpoints: ['Ollama']         # with specs defined, the menu shows only specs unless endpoints are added here
   list:
     - name: 'qwen4'
       label: 'Qwen 4'
