@@ -36,6 +36,9 @@ modelSpecs:
       label: 'Qwen 4'
       description: 'Qwen4-35B-A3B on the server GPUs (text + images, tools)'
       default: true
+      # LibreChat replaces the chat's MCP selection with this list whenever the spec is applied
+      # (missing = none), so without it Qwen 4 chats never get MCP tools even when toggled on.
+      mcpServers: ['spokes', 'browser']
       preset:
         endpoint: 'Ollama'
         model: 'qwen4:latest'
