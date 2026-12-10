@@ -2,7 +2,7 @@ services:
   whisper:
     container_name: whisper
     image: ghcr.io/speaches-ai/speaches:0.8.3-cuda
-    user: "10006:1000"                   # dedicated stack UID; GID 1000 is the image's own group (its Python lives in a 750 home dir, so nogroup cannot run it)
+    user: "10016:1000"                   # dedicated stack UID (10015 = ollama); GID 1000 is the image's own group (its Python lives in a 750 home dir, so nogroup cannot run it)
     env_file: .env
     environment:
       HF_HOME: /data/huggingface         # model cache; must be writable by the stack UID
