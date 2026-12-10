@@ -20,7 +20,7 @@
 | `comfyui-proxy` | nginx: publishes `127.0.0.1:10090`, passes the UI's WebSocket, re-resolves `comfyui` every 10 s (so a restarted ComfyUI is found again), and sends `Content-Security-Policy: connect-src 'self'` so the **browser page** can't phone home either (the frontend otherwise posts error reports to sentry.io and calls api.comfy.org, cloud.comfy.org and huggingface.co from the visitor's browser). | `imagegen` + `default` (Docker can't publish a port for an internal-only container) |
 | `comfyui-models` | One-shot downloader (`download-models.sh`, list in `models.txt`). Does nothing unless `COMFYUI_DOWNLOAD=1`. Each file is downloaded to `.part`, checked against the publisher's SHA-256 and only then moved into place; verified files are recorded in `data/state/verified.txt` and skipped next time. Only `.safetensors`. | `default` (the only part with internet) |
 
-`comfyui` waits for `comfyui-models` to exit 0 before it starts, so on the first deploy (`COMFYUI_DOWNLOAD=1`) ComfyUI starts only after every file is downloaded and verified, and Arcane's Up stays busy until then. Arcane shows the stack as "Partially running" once `comfyui-models` has exited 0. That is the healthy state. A changed `.env` needs `Redeploy` (it recreates the containers); `Restart` keeps the old values.
+`comfyui` waits for `comfyui-models` to exit 0 before it starts, so on the first deploy (`COMFYUI_DOWNLOAD=1`) ComfyUI starts only after every file is downloaded and verified. Arcane's Up gives up after 10 minutes ("timeout waiting for dependencies") while the downloader keeps going; `comfyui` and `comfyui-proxy` then stay "Created". When the downloader's log says "all files present and verified", set `COMFYUI_DOWNLOAD=0` and Redeploy, which starts them. Arcane shows the stack as "Partially running" once `comfyui-models` has exited 0. That is the healthy state. A changed `.env` needs `Redeploy` (it recreates the containers); `Restart` keeps the old values.
 
 ## Data (`./data`, survives rebuilds and image updates)
 
@@ -43,7 +43,7 @@ cp .env.example .env            # no secrets; mode 644 is fine
 # set COMFYUI_DOWNLOAD=1 (and COMFYUI_GPU=0 on a one-GPU machine), then Up in Arcane
 ```
 
-When `comfyui-models` has finished ("all files present and verified" in its log), set `COMFYUI_DOWNLOAD=0` and Redeploy. `COMFYUI_SKIP_GROUPS=flux2` leaves a model group out (groups: `flux2`, `qwen`, `zimage`, `chroma`, `sdxl`).
+When `comfyui-models` has finished ("all files present and verified" in its log), set `COMFYUI_DOWNLOAD=0` and Redeploy (this also starts ComfyUI if Arcane's first Up timed out). `COMFYUI_SKIP_GROUPS=flux2` leaves a model group out (groups: `flux2`, `qwen`, `zimage`, `chroma`, `sdxl`).
 
 Editing `proxy.conf`: restart `comfyui-proxy` afterwards (it is a single-file bind mount, so editors that replace the file aren't seen by a reload).
 
@@ -61,6 +61,8 @@ Checked against the publishers on 2026-12-10; exact files, sizes and hashes are 
 
 The RTX 3090 (Ampere) has no FP8 hardware: FP8 files save VRAM, not time.
 
+Times for one 1024×1024 image on the server's RTX 3090 (832×1216 for Juggernaut), first run of each model: FLUX.2 130 s, Chroma 96 s, Qwen 44 s, Juggernaut 18 s, Z-Image 16 s.
+
 ## Custom nodes
 
 Only **ComfyUI-Manager** (bundled in the image as a Python package, enabled with `--enable-manager`). It lists, installs, updates and disables custom nodes. All five models run on core ComfyUI nodes, so nothing else is installed.
@@ -69,7 +71,7 @@ The Manager runs in **offline** mode because the container has no internet, and 
 
 ## Sharing the GPUs with Ollama
 
-Ollama's `qwen4` takes about 37 GB across both 3090s when loaded; ComfyUI uses GPU 1. They time-share, and Ollama's stack is unchanged:
+ComfyUI uses GPU 1; Ollama can use both cards. Ollama's stack is unchanged. Checked on the server on 2026-12-10: Ollama loaded `qwen4` from cold in the middle of a FLUX.2 job, put it on GPU 0 and answered in 16.5 s, and the FLUX.2 image (130 s) was unaffected. ComfyUI's RAM peaked at 19.6 GiB during FLUX.2 (limit 64 GiB), and GPU 1 went back to about 0.7 GB after each job.
 
 - ComfyUI runs with `--disable-smart-memory`: it gives VRAM back after every job (checked: VRAM returns to idle right after a job).
 - `--reserve-vram ${COMFYUI_RESERVE_VRAM}` (6 GB on the server): during a job ComfyUI leaves that much free. Without it, ComfyUI's dynamic VRAM fills the card and an Ollama model **load** in the middle of an image job failed with CUDA out of memory (seen on the dev PC with a 1 GB reserve). With a 4 GB reserve on the 12 GB dev card, the same load worked (Ollama split the model 53/47 CPU/GPU, chat slower) and the image time didn't change.
