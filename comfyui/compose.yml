@@ -101,3 +101,7 @@ networks:
   imagegen:                                              # created once with `docker network create --internal imagegen`
     external: true
     name: imagegen
+  default:                                               # proxy + downloader; fixed range because the server's Docker has no free default address blocks left
+    ipam:
+      config:
+        - subnet: 172.16.90.0/24                         # outside Docker's auto pools (172.17-31, 192.168); unused on server and dev PC

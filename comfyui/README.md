@@ -7,6 +7,7 @@
 - **UID/GID:** `10017:65534` (dedicated stack UID; `10016` = whisper). All three services run as it. `./data` must be owned by it.
 - **Port:** `127.0.0.1:${COMFYUI_PORT:-10090}` -> `comfyui-proxy:8080` (host-local only). `10080` was the next slot, but browsers refuse to open port 10080 (Chrome's "unsafe port" list), so the stack takes `10090`. LAN access is host nginx's generic `*.zcog.net` vhost: `comfy.zcog.net` -> `127.0.0.1:10090` (the vhost must pass WebSocket upgrades, or the UI loads but never shows progress or results).
 - **Network:** external `imagegen`, created with `docker network create --internal imagegen` (no route out). Other containers reach ComfyUI as `http://comfyui:8188` by joining it.
+- **Subnet:** the stack's own `default` network (proxy and downloader) is pinned to `172.16.90.0/24`. The server's Docker has used every default address block (30 bridge networks, mostly from stopped game servers), so an automatically assigned network can't be created there. 172.16.0.0/16 is outside Docker's automatic pools and unused on the server and the dev PC.
 - **GPU:** one card, `${COMFYUI_GPU:-1}` (server: GPU 1, because whisper sits on GPU 0; Ollama spreads over both). ComfyUI runs one model on one GPU.
 - **Tier:** `12` cpus / **`64g`**: a deviation from the tiers (approved by Brandon 2026-12-10). FLUX.2 [dev] FP8 (35.5 GB model + 18 GB text encoder) is bigger than a 24 GB card, so ComfyUI parks it in RAM and streams it to the GPU.
 - **Image:** `yanwk/comfyui-boot:cu130-slim-v2-20261209` (ComfyUI v0.48.0, frontend 1.61.13, ComfyUI-Manager as a Python package; CUDA 13.0, needs NVIDIA driver 580+; 17.3 GB). Proxy: `nginxinc/nginx-unprivileged:1.31.7-alpine`.
@@ -94,6 +95,7 @@ Ollama's `qwen4` takes about 37 GB across both 3090s when loaded; ComfyUI uses G
 
 - `mem_limit: 64g` (above the 32 GB top tier), approved 2026-12-10, for FLUX.2's RAM offload.
 - Port `10090` instead of the next slot `10080` (browser-blocked port).
+- A fixed subnet (`172.16.90.0/24`) for the stack's `default` network, because the server has no free default address blocks.
 
 ## Beginner guide
 
